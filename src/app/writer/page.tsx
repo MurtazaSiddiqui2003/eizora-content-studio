@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Copy, Download, FileText, Sparkles, WandSparkles, ChevronDown, Check, ClipboardList, RotateCcw } from "lucide-react";
+import { ArrowLeft, Copy, Download, FileText, Sparkles, WandSparkles, ChevronDown, Check, ClipboardList, RotateCcw, LoaderCircle, RefreshCw, PencilLine, Expand } from "lucide-react";
 
 const contentTypes = ["SEO blog article", "Shopify product description", "Landing page copy", "Social media caption", "Email copy"];
 const tones = ["Professional", "Friendly", "Confident", "Conversational", "Persuasive", "Informative"];
@@ -12,6 +12,8 @@ const lengths = [
   { label: "Detailed · ~1,500 words", value: "approximately 1,500 words" },
   { label: "Long · ~2,000 words", value: "approximately 2,000 words" },
 ];
+
+type GenerationAction = "generate" | "regenerate" | "rewrite" | "expand";
 
 export default function WriterPage() {
   const [title, setTitle] = useState("Untitled content");
@@ -31,14 +33,15 @@ export default function WriterPage() {
   const [copied, setCopied] = useState(false);
   const [promptCopied, setPromptCopied] = useState(false);
   const [error, setError] = useState("");
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [activeAction, setActiveAction] = useState<GenerationAction | null>(null);
   const words = useMemo(() => draft.trim() ? draft.trim().split(/\s+/).length : 0, [draft]);
 
-  function buildPrompt() {
+  function createPrompt(): string | null {
     if (!topic.trim()) {
-      setError("Add a topic or product description before building your prompt.");
-      return;
+      setError("Add a topic or product description before generating content.");
+      return null;
     }
-    setError("");
     const parts = [
       "You are an expert content strategist and writer.",
       `Create a ${contentType.toLowerCase()} about: ${topic.trim()}.`,
@@ -53,18 +56,62 @@ export default function WriterPage() {
       instructions.trim() ? `Additional instructions: ${instructions.trim()}.` : "",
       "Write original, useful content. Avoid unsupported claims, filler, repetitive phrasing, and fabricated statistics. Use clear headings and formatting appropriate to the content type.",
     ].filter(Boolean);
-    setPrompt(parts.join("\n\n"));
+    return parts.join("\n\n");
+  }
+
+  function buildPrompt() {
+    const nextPrompt = createPrompt();
+    if (!nextPrompt) return;
+    setError("");
+    setPrompt(nextPrompt);
+  }
+
+  async function generateContent(action: GenerationAction) {
+    const nextPrompt = createPrompt();
+    if (!nextPrompt) return;
+    if ((action === "rewrite" || action === "expand") && !draft.trim()) {
+      setError("Create a draft first, then you can improve or expand it.");
+      return;
+    }
+
+    setPrompt(nextPrompt);
+    setError("");
+    setIsGenerating(true);
+    setActiveAction(action);
+    try {
+      const response = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: nextPrompt, action, draft }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Content generation failed. Please try again.");
+      if (typeof data.content !== "string" || !data.content.trim()) {
+        throw new Error("The AI returned an empty response. Please try again.");
+      }
+      setDraft(data.content.trim());
+      if (title === "Untitled content") setTitle(topic.trim().slice(0, 70));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+    } finally {
+      setIsGenerating(false);
+      setActiveAction(null);
+    }
   }
 
   async function copyText(value: string, kind: "draft" | "prompt") {
     if (!value.trim()) return;
-    await navigator.clipboard.writeText(value);
-    if (kind === "draft") {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } else {
-      setPromptCopied(true);
-      window.setTimeout(() => setPromptCopied(false), 1800);
+    try {
+      await navigator.clipboard.writeText(value);
+      if (kind === "draft") {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1800);
+      } else {
+        setPromptCopied(true);
+        window.setTimeout(() => setPromptCopied(false), 1800);
+      }
+    } catch {
+      setError("Clipboard access was blocked by your browser. Select and copy the text instead.");
     }
   }
 
@@ -83,7 +130,7 @@ export default function WriterPage() {
     <header className="writer-topbar">
       <Link href="/" className="writer-back"><ArrowLeft size={16}/> Dashboard</Link>
       <div className="writer-brand"><span className="writer-brand-mark"><Sparkles size={15}/></span><span>eizora <small>CONTENT STUDIO</small></span></div>
-      <span className="writer-status"><i/> Workspace</span>
+      <span className="writer-status"><i/> AI workspace</span>
     </header>
     <div className="writer-layout">
       <aside className="brief-panel">
@@ -114,26 +161,28 @@ export default function WriterPage() {
           <label><input type="checkbox" checked={includeFaqs} onChange={e=>setIncludeFaqs(e.target.checked)}/> Include FAQs where relevant</label>
           <label><input type="checkbox" checked={includeCta} onChange={e=>setIncludeCta(e.target.checked)}/> Include a call to action</label>
         </div>
-        {error&&<p className="brief-error">{error}</p>}
-        <button className="build-prompt-button" onClick={buildPrompt}><WandSparkles size={15}/> Build AI prompt</button>
-        <p className="prompt-helper">Creates a structured prompt from your brief. AI generation will be connected in the next integration step.</p>
+        <button className="build-prompt-button" onClick={buildPrompt} disabled={isGenerating}><ClipboardList size={15}/> Build AI prompt</button>
+        <p className="prompt-helper">Preview the structured prompt before sending it to the AI writer.</p>
       </aside>
       <section className="editor-area">
-        <div className="editor-heading"><div><div className="writer-eyebrow">YOUR DOCUMENT</div><h2>Writing workspace</h2></div><div className="editor-actions"><button onClick={()=>copyText(draft,"draft")} disabled={!draft.trim()}>{copied?<Check size={15}/>:<Copy size={15}/>} {copied?"Copied":"Copy"}</button><button onClick={exportDraft} disabled={!draft.trim()}><Download size={15}/> Export .txt</button></div></div>
+        <div className="editor-heading"><div><div className="writer-eyebrow">YOUR DOCUMENT</div><h2>Writing workspace</h2></div><div className="editor-actions"><button className="ai-generate-button" onClick={()=>generateContent(draft.trim() ? "regenerate" : "generate")} disabled={isGenerating}>{isGenerating?<LoaderCircle className="spin-icon" size={15}/>:<Sparkles size={15}/>} {isGenerating?"Generating…":draft.trim()?"Regenerate":"Generate with AI"}</button><button onClick={()=>copyText(draft,"draft")} disabled={!draft.trim()||isGenerating}>{copied?<Check size={15}/>:<Copy size={15}/>} {copied?"Copied":"Copy"}</button><button onClick={exportDraft} disabled={!draft.trim()||isGenerating}><Download size={15}/> Export .txt</button></div></div>
+        {error&&<div className="writer-error" role="alert">{error}</div>}
+        {draft.trim()&&<div className="draft-tools"><span>REFINE THIS DRAFT</span><button onClick={()=>generateContent("rewrite")} disabled={isGenerating}><PencilLine size={14}/> Improve writing</button><button onClick={()=>generateContent("expand")} disabled={isGenerating}><Expand size={14}/> Expand draft</button><button onClick={()=>generateContent("regenerate")} disabled={isGenerating}><RefreshCw size={14}/> New version</button></div>}
         <div className="document-card">
           <div className="document-toolbar"><span><FileText size={14}/> Draft document</span><span>{words} words</span></div>
           <input className="document-title" value={title} onChange={e=>setTitle(e.target.value)} aria-label="Document title"/>
           <div className="document-meta"><span>{contentType}</span><span>{tone} tone</span><span>{length}</span>{keyword&&<span>Keyword: {keyword}</span>}</div>
-          <textarea className="document-editor" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Your draft starts here...\n\nYou can write, paste or edit your content in this space. Once AI generation is connected, generated content will appear here."/>
-          {!draft.trim()&&<div className="editor-empty"><div><WandSparkles size={22}/></div><strong>Your blank page is full of potential.</strong><p>Build a prompt from your brief, then use the editor to shape your draft.</p></div>}
-          <div className="document-footer"><span>Autosave is not enabled yet</span><span>{draft.length} characters</span></div>
+          <textarea className="document-editor" value={draft} onChange={e=>setDraft(e.target.value)} placeholder="Your AI-generated draft will appear here. You can edit it freely after generation."/>
+          {!draft.trim()&&!isGenerating&&<div className="editor-empty"><div><WandSparkles size={22}/></div><strong>Your blank page is full of potential.</strong><p>Complete your brief and select Generate with AI to create your first draft.</p></div>}
+          {isGenerating&&<div className="generation-overlay"><LoaderCircle className="spin-icon" size={24}/><strong>{activeAction==="rewrite"?"Improving your draft":activeAction==="expand"?"Expanding your draft":activeAction==="regenerate"?"Creating a fresh version":"Writing your content"}</strong><span>This can take a little while for longer articles.</span></div>}
+          <div className="document-footer"><span>Edits are held in this workspace until you export them</span><span>{draft.length} characters</span></div>
         </div>
         {prompt&&<div className="prompt-preview">
           <div className="prompt-preview-head"><div><ClipboardList size={16}/><span><strong>Generation prompt</strong><small>Built from your content brief and settings</small></span></div><button onClick={()=>copyText(prompt,"prompt")}>{promptCopied?<Check size={14}/>:<Copy size={14}/>} {promptCopied?"Copied":"Copy prompt"}</button></div>
           <pre>{prompt}</pre>
           <button className="rebuild-button" onClick={buildPrompt}><RotateCcw size={13}/> Refresh prompt from current settings</button>
         </div>}
-        <div className="writer-next"><div><Sparkles size={17}/><span><strong>Next up: connect free AI generation</strong><small>This prompt builder works locally; no AI request is sent yet.</small></span></div><span className="coming-soon">NEXT STEP</span></div>
+        <div className="writer-next"><div><Sparkles size={17}/><span><strong>Powered by Groq AI</strong><small>Your API key stays on the server. No paid fallback is configured.</small></span></div><span className="coming-soon">CONNECTED</span></div>
       </section>
     </div>
   </main>;
