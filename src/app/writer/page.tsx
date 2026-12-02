@@ -17,7 +17,7 @@ export default function WriterPage() {
   const [keyword, setKeyword] = useState("");
   const [draft, setDraft] = useState("");
   const [copied, setCopied] = useState(false);
-  const words = useMemo(() => draft.trim() ? draft.trim().split(/\\s+/).length : 0, [draft]);
+  const words = useMemo(() => draft.trim() ? draft.trim().split(/\s+/).length : 0, [draft]);
 
   async function copyDraft() {
     if (!draft.trim()) return;
