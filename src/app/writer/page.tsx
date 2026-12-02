@@ -31,7 +31,7 @@ export default function WriterPage() {
   const [copied, setCopied] = useState(false);
   const [promptCopied, setPromptCopied] = useState(false);
   const [error, setError] = useState("");
-  const words = useMemo(() => draft.trim() ? draft.trim().split(/\\s+/).length : 0, [draft]);
+  const words = useMemo(() => draft.trim() ? draft.trim().split(/\s+/).length : 0, [draft]);
 
   function buildPrompt() {
     if (!topic.trim()) {
@@ -53,7 +53,7 @@ export default function WriterPage() {
       instructions.trim() ? `Additional instructions: ${instructions.trim()}.` : "",
       "Write original, useful content. Avoid unsupported claims, filler, repetitive phrasing, and fabricated statistics. Use clear headings and formatting appropriate to the content type.",
     ].filter(Boolean);
-    setPrompt(parts.join("\\n\\n"));
+    setPrompt(parts.join("\n\n"));
   }
 
   async function copyText(value: string, kind: "draft" | "prompt") {
